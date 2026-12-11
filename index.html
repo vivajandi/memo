@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>메모</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ayaan-fonts/Freesentation@v1.004/fonts/webfonts/Freesentation-dynamic-subset.css">
+<style>
+  /* ===== 바깥 배경: 완전 투명 ===== */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent !important;
+    overflow: hidden;
+  }
+  * { box-sizing: border-box; }
+
+  /* ===== 메모장 본체 (화면 크기에 맞춰 자동으로 커지고 작아짐) ===== */
+  .memo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 100vmin;
+    height: 100vmin;
+    transform: translate(-50%, -50%);
+    border-radius: 7vmin;
+    border: max(1px, 0.35vmin) solid rgba(255, 255, 255, 0.92);
+    overflow: hidden;
+    background:
+      radial-gradient(110% 70% at 10% 0%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%),
+      radial-gradient(90% 70% at 100% 100%, rgba(176, 160, 245, 0.45) 0%, rgba(176, 160, 245, 0) 62%),
+      linear-gradient(160deg, rgba(163, 174, 240, 0.75) 0%, rgba(175, 180, 242, 0.75) 50%, rgba(189, 181, 244, 0.75) 100%);
+    box-shadow:
+      inset 0 1.5vmin 3.5vmin rgba(255, 255, 255, 0.28),
+      inset 0 -2.5vmin 5vmin rgba(70, 70, 170, 0.20);
+  }
+
+  /* 유리 표면의 은은한 빛 반사 */
+  .memo::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(125deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.04) 38%,
+      rgba(255, 255, 255, 0) 39%,
+      rgba(255, 255, 255, 0) 100%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* 반짝이 */
+  #sparkle {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* ===== 글씨 입력 영역 ===== */
+  #memoText {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 9vmin;
+    border: 0;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: #ffffff;
+    font-family: "Freesentation", "Malgun Gothic", "맑은 고딕", sans-serif;
+    font-size: 8.5vmin;
+    font-weight: 700;
+    line-height: 1.55;
+    letter-spacing: -0.01em;
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    /* 방송 화면 가독성을 위한 그림자 */
+    text-shadow:
+      0 0 0.35vmin rgba(38, 42, 120, 0.85),
+      0 0.25vmin 0.5vmin rgba(38, 42, 120, 0.65),
+      0 0.4vmin 1.6vmin rgba(38, 42, 120, 0.45);
+    caret-color: transparent;
+    overflow-y: auto;
+    scrollbar-width: none;
+    z-index: 2;
+  }
+  #memoText::-webkit-scrollbar { display: none; }
+  #memoText:focus { caret-color: #ffffff; outline: none; }
+  #memoText::selection { background: rgba(60, 60, 160, 0.45); }
+</style>
+</head>
+<body>
+  <div class="memo">
+    <canvas id="sparkle"></canvas>
+    <textarea id="memoText" spellcheck="false" autocomplete="off" aria-label="메모"></textarea>
+  </div>
+
+<script>
+(function () {
+  /* ===== 설정 ===== */
+  var STORAGE_KEY = "soop-memo-v1";
+  var DEFAULT_TEXT = "뾱뾱단:\n\n시그단:\n\n어벤단:";
+
+  var memo = document.getElementById("memoText");
+
+  /* 주소 끝에 ?bg 를 붙이면 글씨 없이 배경판만 표시 (대안 방법용) */
+  if (/[?&]bg\b/.test(location.search)) memo.style.display = "none";
+
+  /* ===== 저장 / 불러오기 ===== */
+  function load() {
+    try {
+      var saved = localStorage.getItem(STORAGE_KEY);
+      return saved === null ? DEFAULT_TEXT : saved;
+    } catch (e) {
+      return DEFAULT_TEXT;
+    }
+  }
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, memo.value); } catch (e) {}
+  }
+
+  memo.value = load();
+  memo.addEventListener("input", save);
+  memo.addEventListener("blur", save);
+  window.addEventListener("beforeunload", save);
+
+  /* 같은 프로그램 안의 다른 창(편집용 독 등)에서 바꾼 내용을 바로 반영 */
+  window.addEventListener("storage", function (e) {
+    if (e.key === STORAGE_KEY && document.activeElement !== memo) {
+      memo.value = e.newValue === null ? DEFAULT_TEXT : e.newValue;
+    }
+  });
+
+  /* ===== 전체 교체 (Ctrl+Z로 되돌릴 수 있게 처리) ===== */
+  function replaceAll(text) {
+    memo.focus();
+    memo.select();
+    var ok = false;
+    try {
+      ok = text === ""
+        ? document.execCommand("delete", false)
+        : document.execCommand("insertText", false, text);
+    } catch (e) {}
+    if (!ok || memo.value !== text) memo.value = text;
+    memo.scrollTop = 0;
+    save();
+  }
+
+  /* ===== 글씨 크기 (자동 저장) ===== */
+  var FONT_KEY = "soop-memo-font-v1";
+  var DEFAULT_FONT = 8.5;            /* 기본 글씨 크기 */
+  var MIN_FONT = 4, MAX_FONT = 16;   /* 최소 / 최대 */
+  var fontSize = DEFAULT_FONT;
+  try {
+    var savedFont = parseFloat(localStorage.getItem(FONT_KEY));
+    if (!isNaN(savedFont)) fontSize = savedFont;
+  } catch (e) {}
+
+  function applyFont(v) {
+    fontSize = Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(v * 2) / 2));
+    memo.style.fontSize = fontSize + "vmin";
+    try { localStorage.setItem(FONT_KEY, String(fontSize)); } catch (e) {}
+  }
+  applyFont(fontSize);
+
+  /* ===== 숨은 단축키 (화면에는 버튼이 보이지 않음) =====
+     Ctrl + Shift + ↑ : 글씨 크게
+     Ctrl + Shift + ↓ : 글씨 작게
+     Ctrl + Shift + X : 전체 삭제
+     Ctrl + Shift + Y : 기본 문구 복원
+     Esc              : 입력 끝내기 (커서 숨김)
+     실수했을 때는 Ctrl + Z 로 되돌리기 */
+  memo.addEventListener("keydown", function (e) {
+    if (e.ctrlKey && e.shiftKey && e.key === "ArrowUp") {
+      e.preventDefault();
+      applyFont(fontSize + 0.5);
+    } else if (e.ctrlKey && e.shiftKey && e.key === "ArrowDown") {
+      e.preventDefault();
+      applyFont(fontSize - 0.5);
+    } else if (e.ctrlKey && e.shiftKey && e.code === "KeyX") {
+      e.preventDefault();
+      replaceAll("");
+    } else if (e.ctrlKey && e.shiftKey && e.code === "KeyY") {
+      e.preventDefault();
+      replaceAll(DEFAULT_TEXT);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      save();
+      memo.blur();
+    }
+  });
+
+  /* ===== 은은한 반짝이 ===== */
+  var canvas = document.getElementById("sparkle");
+  var ctx = canvas.getContext("2d");
+  var W = 0, H = 0, dots = [];
+  var COUNT = 18;
+
+  function makeDot(randomY) {
+    var s = W / 400;
+    return {
+      x: Math.random() * W,
+      y: randomY ? Math.random() * H : H + 4,
+      r: (0.6 + Math.random() * 1.0) * s,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.006 + Math.random() * 0.01,
+      vx: (Math.random() - 0.5) * 0.04 * s,
+      vy: -(0.03 + Math.random() * 0.06) * s,
+      star: Math.random() < 0.3
+    };
+  }
+
+  function resize() {
+    var dpr = window.devicePixelRatio || 1;
+    var rect = canvas.getBoundingClientRect();
+    W = rect.width;
+    H = rect.height;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dots = [];
+    for (var i = 0; i < COUNT; i++) dots.push(makeDot(true));
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < dots.length; i++) {
+      var d = dots[i];
+      d.phase += d.speed;
+      d.x += d.vx;
+      d.y += d.vy;
+      if (d.y < -6) dots[i] = d = makeDot(false);
+      if (d.x < -6) d.x = W + 6;
+      if (d.x > W + 6) d.x = -6;
+
+      var a = 0.10 + 0.50 * (0.5 + 0.5 * Math.sin(d.phase));
+
+      /* 뿌옇게 번지는 빛 */
+      var g = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r * 5);
+      g.addColorStop(0, "rgba(255,255,255," + (a * 0.55) + ")");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r * 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      /* 가운데 작은 빛 */
+      ctx.globalAlpha = a;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      /* 일부는 부드러운 별 모양 */
+      if (d.star) {
+        var len = d.r * 3.2;
+        ctx.globalAlpha = a * 0.45;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineCap = "round";
+        ctx.lineWidth = Math.max(0.6, d.r * 0.7);
+        ctx.beginPath();
+        ctx.moveTo(d.x - len, d.y); ctx.lineTo(d.x + len, d.y);
+        ctx.moveTo(d.x, d.y - len); ctx.lineTo(d.x, d.y + len);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  draw();
+})();
+</script>
+</body>
+</html>
